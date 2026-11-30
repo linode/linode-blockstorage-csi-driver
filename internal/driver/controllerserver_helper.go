@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
@@ -42,16 +41,6 @@ func bytesToGB(numBytes int64) int { return int(numBytes >> 30) }
 // [github.com/linode/linodego.Volume.Size] to a value that works with the CSI
 // RPC types.
 func gbToBytes(gb int) int64 { return int64(gb << 30) }
-
-const (
-	// WaitTimeout is the default timeout duration used for polling the Linode
-	// API, when waiting for a volume to enter an "active" state.
-	WaitTimeout = 5 * time.Minute
-
-	// CloneTimeout is the duration to wait when cloning a volume through the
-	// Linode API.
-	CloneTimeout = 15 * time.Minute
-)
 
 const (
 	// VolumeTags is the parameter key used for passing a comma-separated list
@@ -577,17 +566,12 @@ func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name str
 		return nil, errAlreadyExists("volume %d already exists with size %d", vol.ID, vol.Size)
 	}
 
-	// Set the timeout for polling the volume status based on whether it's a clone or not.
-	statusPollTimeout := WaitTimeout
-	if sourceInfo != nil {
-		statusPollTimeout = CloneTimeout
-	}
-
 	log.V(4).Info("Waiting for volume to be active", "volumeID", vol.ID)
-	ctx, cancel := context.WithTimeout(ctx, statusPollTimeout)
-	defer cancel()
 	vol, err = cs.client.WaitForVolumeStatus(ctx, vol.ID, linodego.VolumeActive)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, status.FromContextError(ctxErr).Err()
+		}
 		return nil, errInternal("Timed out waiting for volume %d to be active: %v", vol.ID, err)
 	}
 

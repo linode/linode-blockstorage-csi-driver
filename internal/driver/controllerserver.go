@@ -217,12 +217,12 @@ func (cs *ControllerServer) ControllerPublishVolume(ctx context.Context, req *cs
 	}
 
 	log.V(4).Info("Waiting for volume to attach", "volume_id", volumeID)
-	// Wait for the volume to be successfully attached to the instance
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	volume, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, &linodeID)
 	if err != nil {
 		observability.RecordMetrics(observability.ControllerPublishVolumeTotal, observability.ControllerPublishVolumeDuration, observability.Failed, functionStartTime)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return resp, status.FromContextError(ctxErr).Err()
+		}
 		return resp, err
 	}
 
@@ -300,10 +300,11 @@ func (cs *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *
 	}
 
 	log.V(4).Info("Waiting for volume to detach")
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	if _, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, nil); err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return &csi.ControllerUnpublishVolumeResponse{}, status.FromContextError(ctxErr).Err()
+		}
 		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("wait for volume %d to detach: %v", volumeID, err)
 	}
 
@@ -479,10 +480,11 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 
 	// Wait for the volume to become active
 	log.V(4).Info("Waiting for volume to become active", "volume_id", volumeID)
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	vol, err = cs.client.WaitForVolumeStatus(ctx, vol.ID, linodego.VolumeActive)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return resp, status.FromContextError(ctxErr).Err()
+		}
 		return resp, errInternal("timed out waiting for volume %d to become active: %v", volumeID, err)
 	}
 	log.V(4).Info("Volume active", "vol", vol)

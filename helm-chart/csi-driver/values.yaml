@@ -56,6 +56,7 @@ csiProvisioner:
   image: registry.k8s.io/sig-storage/csi-provisioner
   tag: v6.2.0
   pullPolicy: IfNotPresent
+  timeout: 60s
   metrics:
     address: "0.0.0.0:10248"
     port: 10248  # Metrics port for csi-provisioner
@@ -64,6 +65,7 @@ csiAttacher:
   image: registry.k8s.io/sig-storage/csi-attacher
   tag: v4.11.0
   pullPolicy: IfNotPresent
+  timeout: 60s
   metrics:
     address: "0.0.0.0:10249"
     port: 10249  # Metrics port for csi-attacher
@@ -72,6 +74,7 @@ csiResizer:
   image: registry.k8s.io/sig-storage/csi-resizer
   tag: v2.1.0
   pullPolicy: IfNotPresent
+  timeout: 60s
   metrics:
     address: "0.0.0.0:10250"
     port: 10250  # Metrics port for csi-resizer

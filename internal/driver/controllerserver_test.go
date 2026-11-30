@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
 	"go.uber.org/mock/gomock"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/linode/linode-blockstorage-csi-driver/mocks"
 	linodeclient "github.com/linode/linode-blockstorage-csi-driver/pkg/linode-client"
@@ -302,6 +305,25 @@ func TestControllerUnPublishVolume(t *testing.T) {
 				t.Errorf("ControllerUnpublishVolume error: %+v, wantErr %+v", err, tt.expectedError)
 			}
 		})
+	}
+}
+
+func TestControllerUnpublishVolumeDeadlineExceeded(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockClient := mocks.NewMockLinodeClient(ctrl)
+	mockClient.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001}, nil)
+	mockClient.EXPECT().DetachVolume(gomock.Any(), gomock.Any()).Return(nil)
+	mockClient.EXPECT().WaitForVolumeLinodeID(gomock.Any(), gomock.Any(), nil).DoAndReturn(func(ctx context.Context, _ int, _ *int) (*linodego.Volume, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	s := &ControllerServer{client: mockClient, driver: &LinodeDriver{}}
+	_, err := s.ControllerUnpublishVolume(ctx, &csi.ControllerUnpublishVolumeRequest{VolumeId: "1003"})
+	if got := status.Code(err); got != codes.DeadlineExceeded {
+		t.Fatalf("status code = %s, want %s", got, codes.DeadlineExceeded)
 	}
 }
 

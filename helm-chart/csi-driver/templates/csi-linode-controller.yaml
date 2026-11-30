@@ -44,6 +44,9 @@ spec:
             - --csi-address=$(ADDRESS)
             - --feature-gates=Topology=true
             - --v=2
+            {{- with .Values.csiProvisioner.timeout }}
+            - --timeout={{ . }}
+            {{- end }}
             {{- with .Values.controller.kubeconfig }}
               {{- if and .mountDir .secretKey }}
             - --kubeconfig={{ printf "%s/%s" .mountDir .secretKey }}
@@ -82,7 +85,9 @@ spec:
         - args:
             - --v=2
             - --csi-address=$(ADDRESS)
-            - --timeout=30s
+            {{- with .Values.csiAttacher.timeout }}
+            - --timeout={{ . }}
+            {{- end }}
             {{- with .Values.controller.kubeconfig }}
               {{- if and .mountDir .secretKey }}
             - --kubeconfig={{ printf "%s/%s" .mountDir .secretKey }}
@@ -121,6 +126,9 @@ spec:
         - args:
             - --v=2
             - --csi-address=$(ADDRESS)
+            {{- with .Values.csiResizer.timeout }}
+            - --timeout={{ . }}
+            {{- end }}
             {{- with .Values.controller.kubeconfig }}
               {{- if and .mountDir .secretKey }}
             - --kubeconfig={{ printf "%s/%s" .mountDir .secretKey }}
