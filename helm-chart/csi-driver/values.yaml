@@ -21,6 +21,11 @@ tracingPort: 4318
 # (OPTIONAL) Label prefix for the Linode Block Storage volumes created by this driver.
 volumeLabelPrefix: ""
 
+# (OPTIONAL) When true and volumeLabelPrefix is set, ListVolumes only returns volumes whose
+# label starts with volumeLabelPrefix instead of every volume in the Linode account.
+# Defaults to false to preserve the existing behavior.
+listVolumesFilterByPrefix: false
+
 # Default namespace is "kube-system" but it can be set to another namespace
 namespace: kube-system
 
@@ -54,27 +59,33 @@ defaultStorageClass: linode-block-storage-retain
 # Images - Default
 csiProvisioner:
   image: registry.k8s.io/sig-storage/csi-provisioner
-  tag: v6.2.0
+  tag: v6.4.1
   pullPolicy: IfNotPresent
   timeout: 60s
+  # Resource requests and limits for the CSI provisioner container
+  resources: {}
   metrics:
     address: "0.0.0.0:10248"
     port: 10248  # Metrics port for csi-provisioner
 
 csiAttacher:
   image: registry.k8s.io/sig-storage/csi-attacher
-  tag: v4.11.0
+  tag: v4.13.1
   pullPolicy: IfNotPresent
   timeout: 60s
+  # Resource requests and limits for the CSI attacher container
+  resources: {}
   metrics:
     address: "0.0.0.0:10249"
     port: 10249  # Metrics port for csi-attacher
 
 csiResizer:
   image: registry.k8s.io/sig-storage/csi-resizer
-  tag: v2.1.0
+  tag: v2.3.1
   pullPolicy: IfNotPresent
   timeout: 60s
+  # Resource requests and limits for the CSI resizer container
+  resources: {}
   metrics:
     address: "0.0.0.0:10250"
     port: 10250  # Metrics port for csi-resizer
@@ -97,12 +108,14 @@ csiLinodePlugin:
   volumeMounts:
   #  - mountPath: /tmp/
   #    name: test-volume
-  # This section adds the ability to pass resources to the container
-  resources:
+  # Resource requests and limits for the plugin container
+  resources: {}
 
 csiNodeDriverRegistrar:
   image: registry.k8s.io/sig-storage/csi-node-driver-registrar
-  tag: v2.16.0
+  tag: v2.18.1
+  # Resource requests and limits for the node driver registrar container
+  resources: {}
   # Additional environment variables for the node driver registrar container
   env: []
   # Additional volume mounts for the node driver registrar container
@@ -131,6 +144,8 @@ controller:
 
 daemonSet:
   enabled: true
+  # Optional node affinity rules for DaemonSet pods
+  nodeAffinity: {}
   serviceAccount:
     enabled: true
     name: "csi-node-sa"

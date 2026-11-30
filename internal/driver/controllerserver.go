@@ -2,8 +2,10 @@ package driver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -139,8 +141,9 @@ func (cs *ControllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVol
 		return &csi.DeleteVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.DeleteVolumeResponse{}, errInternal("get volume %d: %v", volID, err)
+		return &csi.DeleteVolumeResponse{}, contextError(ctx, errInternal("get volume %d: %v", volID, err))
 	}
+
 	if vol.LinodeID != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
 		return &csi.DeleteVolumeResponse{}, errVolumeInUse
@@ -150,7 +153,7 @@ func (cs *ControllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVol
 	log.V(4).Info("Deleting volume", "volume_id", volID)
 	if err := cs.client.DeleteVolume(ctx, volID); err != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.DeleteVolumeResponse{}, errInternal("delete volume %d: %v", volID, err)
+		return &csi.DeleteVolumeResponse{}, contextError(ctx, errInternal("delete volume %d: %v", volID, err))
 	}
 
 	// Record function completion
@@ -220,10 +223,7 @@ func (cs *ControllerServer) ControllerPublishVolume(ctx context.Context, req *cs
 	volume, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, &linodeID)
 	if err != nil {
 		observability.RecordMetrics(observability.ControllerPublishVolumeTotal, observability.ControllerPublishVolumeDuration, observability.Failed, functionStartTime)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return resp, status.FromContextError(ctxErr).Err()
-		}
-		return resp, err
+		return resp, contextError(ctx, err)
 	}
 
 	// Record function completion
@@ -271,7 +271,7 @@ func (cs *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *
 		return &csi.ControllerUnpublishVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("get volume %d: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("get volume %d: %v", volumeID, err))
 	}
 
 	if req.GetNodeId() != "" {
@@ -296,16 +296,13 @@ func (cs *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *
 		return &csi.ControllerUnpublishVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("detach volume %d: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("detach volume %d: %v", volumeID, err))
 	}
 
 	log.V(4).Info("Waiting for volume to detach")
 	if _, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, nil); err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return &csi.ControllerUnpublishVolumeResponse{}, status.FromContextError(ctxErr).Err()
-		}
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("wait for volume %d to detach: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("wait for volume %d to detach: %v", volumeID, err))
 	}
 
 	// Record function completion
@@ -338,7 +335,7 @@ func (cs *ControllerServer) ValidateVolumeCapabilities(ctx context.Context, req 
 	if _, err := cs.client.GetVolume(ctx, volumeID); linodego.IsNotFound(err) {
 		return &csi.ValidateVolumeCapabilitiesResponse{}, errVolumeNotFound(volumeID)
 	} else if err != nil {
-		return &csi.ValidateVolumeCapabilitiesResponse{}, errInternal("get volume: %v", err)
+		return &csi.ValidateVolumeCapabilitiesResponse{}, contextError(ctx, errInternal("get volume: %v", err))
 	}
 
 	resp = &csi.ValidateVolumeCapabilitiesResponse{}
@@ -354,7 +351,10 @@ func (cs *ControllerServer) ValidateVolumeCapabilities(ctx context.Context, req 
 // including their IDs, sizes, and accessibility information. The starting
 // token is the 1-based page number to fetch; max_entries is intentionally
 // ignored, as pages are always sized to DefaultPageSize to bound the number
-// of Linode API requests.
+// of Linode API requests. By default every volume in the account is returned;
+// if the driver is configured with a volume label prefix and
+// LINODE_LIST_VOLUMES_FILTER_BY_PREFIX, only volumes whose label starts with
+// that prefix are returned.
 // For more details, refer to the CSI Driver Spec documentation.
 func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolumesRequest) (*csi.ListVolumesResponse, error) {
 	log, ctx := logger.GetLogger(ctx)
@@ -368,7 +368,17 @@ func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolume
 
 	// Page is 1-based; DefaultListOptions pins PageSize to the API max so a
 	// full page signals more results and a partial page ends pagination.
-	listOpts := linodeclient.DefaultListOptions(1, "")
+	filter := ""
+	filterPrefix := ""
+	if cs.driver != nil && cs.driver.listVolumesFilterByPrefix && cs.driver.volumeLabelPrefix != "" {
+		filterPrefix = cs.driver.volumeLabelPrefix
+		var err error
+		filter, err = labelContainsFilter(filterPrefix)
+		if err != nil {
+			return &csi.ListVolumesResponse{}, errInternal("build volume filter: %v", err)
+		}
+	}
+	listOpts := linodeclient.DefaultListOptions(1, filter)
 
 	if startingToken != "" {
 		page, errParse := strconv.ParseInt(startingToken, 10, 0)
@@ -389,11 +399,15 @@ func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolume
 	log.V(4).Info("Listing volumes", "list_opts", listOpts)
 	volumes, err := cs.client.ListVolumes(ctx, listOpts)
 	if err != nil {
-		return &csi.ListVolumesResponse{}, errInternal("list volumes: %v", err)
+		return &csi.ListVolumesResponse{}, contextError(ctx, errInternal("list volumes: %v", err))
 	}
 
 	entries := make([]*csi.ListVolumesResponse_Entry, 0, len(volumes))
 	for volNum := range volumes {
+		// The API filter matches substrings, so enforce the prefix here.
+		if !strings.HasPrefix(volumes[volNum].Label, filterPrefix) {
+			continue
+		}
 		csiVol, publishedNodeIds, volumeCondition := getVolumeResponse(&volumes[volNum])
 		entries = append(entries, &csi.ListVolumesResponse_Entry{
 			Volume: csiVol,
@@ -404,7 +418,8 @@ func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolume
 		})
 	}
 
-	// Only set nextToken if we got a full page and there might be more
+	// Only set nextToken if we got a full page and there might be more. This
+	// intentionally uses the unfiltered page size.
 	if len(volumes) >= linodeclient.DefaultPageSize {
 		nextToken = strconv.Itoa(listOpts.Page + 1)
 	}
@@ -417,6 +432,16 @@ func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolume
 	log.V(2).Info("Volumes listed")
 	log.V(6).Info("Volumes listed", "response", resp)
 	return resp, nil
+}
+
+// labelContainsFilter builds a Linode API filter matching volumes whose label
+// contains the given string.
+func labelContainsFilter(s string) (string, error) {
+	b, err := json.Marshal(map[string]map[string]string{"label": {"+contains": s}})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // ControllerGetCapabilities retrieves the capabilities supported by the
@@ -464,7 +489,7 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 	log.V(4).Info("Checking if volume exists", "volume_id", volumeID)
 	vol, err := cs.client.GetVolume(ctx, volumeID)
 	if err != nil {
-		return resp, errNotFound("get volume: %v", err)
+		return resp, contextError(ctx, errNotFound("get volume: %v", err))
 	}
 
 	// Is the caller trying to resize the volume to be smaller than it currently is?
@@ -475,17 +500,14 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 	// Resize the volume
 	log.V(4).Info("Calling API to resize volume", "volume_id", volumeID)
 	if err = cs.client.ResizeVolume(ctx, volumeID, linodego.VolumeResizeOptions{Size: bytesToGB(size)}); err != nil {
-		return resp, errInternal("resize volume %d: %v", volumeID, err)
+		return resp, contextError(ctx, errInternal("resize volume %d: %v", volumeID, err))
 	}
 
 	// Wait for the volume to become active
 	log.V(4).Info("Waiting for volume to become active", "volume_id", volumeID)
 	vol, err = cs.client.WaitForVolumeStatus(ctx, vol.ID, linodego.VolumeActive)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return resp, status.FromContextError(ctxErr).Err()
-		}
-		return resp, errInternal("timed out waiting for volume %d to become active: %v", volumeID, err)
+		return resp, contextError(ctx, errInternal("timed out waiting for volume %d to become active: %v", volumeID, err))
 	}
 	log.V(4).Info("Volume active", "vol", vol)
 
@@ -518,7 +540,7 @@ func (cs *ControllerServer) ControllerGetVolume(ctx context.Context, req *csi.Co
 	if linodego.IsNotFound(err) {
 		return &csi.ControllerGetVolumeResponse{}, errVolumeNotFound(volumeID)
 	} else if err != nil {
-		return &csi.ControllerGetVolumeResponse{}, errInternal("get volume: %v", err)
+		return &csi.ControllerGetVolumeResponse{}, contextError(ctx, errInternal("get volume: %v", err))
 	}
 
 	csiVol, publishedNodeIds, volumeCondition := getVolumeResponse(vol)
