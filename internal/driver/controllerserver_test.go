@@ -653,17 +653,18 @@ func TestListVolumes(t *testing.T) {
 				}
 
 				if n := len(volumeStatus.GetPublishedNodeIds()); n > 1 {
+					t.Errorf("volume published to too many nodes (%d)", n)
 				}
 
-				switch publishedNodes := status.GetPublishedNodeIds(); {
+				switch publishedNodes := volumeStatus.GetPublishedNodeIds(); {
 				case len(publishedNodes) == 0 && linodeVolume.LinodeID == nil:
 				// This case is fine - having it here prevents a segfault if we try to index into publishedNodes in the last case
 				case len(publishedNodes) == 0 && linodeVolume.LinodeID != nil:
-					t.Errorf("expected volume to be attached, got: %s, want: %d", status.GetPublishedNodeIds(), *linodeVolume.LinodeID)
+					t.Errorf("expected volume to be attached, got: %s, want: %d", volumeStatus.GetPublishedNodeIds(), *linodeVolume.LinodeID)
 				case len(publishedNodes) != 0 && linodeVolume.LinodeID == nil:
 					t.Errorf("expected volume to be unattached, got: %s", publishedNodes)
 				case publishedNodes[0] != fmt.Sprintf("%d", *linodeVolume.LinodeID):
-					t.Fatalf("got: %s, want: %d published node id", status.GetPublishedNodeIds()[0], *linodeVolume.LinodeID)
+					t.Fatalf("got: %s, want: %d published node id", volumeStatus.GetPublishedNodeIds()[0], *linodeVolume.LinodeID)
 				}
 			}
 		})
