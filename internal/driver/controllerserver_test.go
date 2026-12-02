@@ -7,10 +7,13 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
 	"go.uber.org/mock/gomock"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/linode/linode-blockstorage-csi-driver/mocks"
 	linodeclient "github.com/linode/linode-blockstorage-csi-driver/pkg/linode-client"
@@ -303,6 +306,38 @@ func TestControllerUnPublishVolume(t *testing.T) {
 				t.Errorf("ControllerUnpublishVolume error: %+v, wantErr %+v", err, tt.expectedError)
 			}
 		})
+	}
+}
+
+func TestControllerUnpublishVolumeDeadlineExceeded(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockClient := mocks.NewMockLinodeClient(ctrl)
+	mockClient.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001}, nil)
+	mockClient.EXPECT().DetachVolume(gomock.Any(), gomock.Any()).Return(nil)
+	mockClient.EXPECT().WaitForVolumeLinodeID(gomock.Any(), gomock.Any(), nil).DoAndReturn(func(ctx context.Context, _ int, _ *int) (*linodego.Volume, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	s := &ControllerServer{client: mockClient, driver: &LinodeDriver{}}
+	_, err := s.ControllerUnpublishVolume(ctx, &csi.ControllerUnpublishVolumeRequest{VolumeId: "1003"})
+	if got := status.Code(err); got != codes.DeadlineExceeded {
+		t.Fatalf("status code = %s, want %s", got, codes.DeadlineExceeded)
+	}
+}
+
+func TestContextError(t *testing.T) {
+	original := errInternal("backend error")
+	if got := contextError(context.Background(), original); !errors.Is(got, original) {
+		t.Fatalf("contextError() = %v, want original error", got)
+	}
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	if got := status.Code(contextError(ctx, original)); got != codes.DeadlineExceeded {
+		t.Fatalf("contextError() code = %s, want %s", got, codes.DeadlineExceeded)
 	}
 }
 
@@ -608,28 +643,28 @@ func TestListVolumes(t *testing.T) {
 					}
 				}
 
-				status := entry.GetStatus()
-				if status == nil {
+				volumeStatus := entry.GetStatus()
+				if volumeStatus == nil {
 					t.Error("nil status")
 					continue
 				}
-				if status.GetVolumeCondition().GetAbnormal() {
+				if volumeStatus.GetVolumeCondition().GetAbnormal() {
 					t.Error("abnormal volume condition")
 				}
 
-				if n := len(status.GetPublishedNodeIds()); n > 1 {
+				if n := len(volumeStatus.GetPublishedNodeIds()); n > 1 {
 					t.Errorf("volume published to too many nodes (%d)", n)
 				}
 
-				switch publishedNodes := status.GetPublishedNodeIds(); {
+				switch publishedNodes := volumeStatus.GetPublishedNodeIds(); {
 				case len(publishedNodes) == 0 && linodeVolume.LinodeID == nil:
 				// This case is fine - having it here prevents a segfault if we try to index into publishedNodes in the last case
 				case len(publishedNodes) == 0 && linodeVolume.LinodeID != nil:
-					t.Errorf("expected volume to be attached, got: %s, want: %d", status.GetPublishedNodeIds(), *linodeVolume.LinodeID)
+					t.Errorf("expected volume to be attached, got: %s, want: %d", volumeStatus.GetPublishedNodeIds(), *linodeVolume.LinodeID)
 				case len(publishedNodes) != 0 && linodeVolume.LinodeID == nil:
 					t.Errorf("expected volume to be unattached, got: %s", publishedNodes)
 				case publishedNodes[0] != fmt.Sprintf("%d", *linodeVolume.LinodeID):
-					t.Fatalf("got: %s, want: %d published node id", status.GetPublishedNodeIds()[0], *linodeVolume.LinodeID)
+					t.Fatalf("got: %s, want: %d published node id", volumeStatus.GetPublishedNodeIds()[0], *linodeVolume.LinodeID)
 				}
 			}
 		})

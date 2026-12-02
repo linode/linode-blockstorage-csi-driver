@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"errors"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -104,4 +105,11 @@ func errNotFound(format string, args ...any) error {
 // Returns: error
 func errAlreadyExists(format string, args ...any) error {
 	return status.Errorf(codes.AlreadyExists, format, args...)
+}
+
+func contextError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return status.FromContextError(ctxErr).Err()
+	}
+	return err
 }
