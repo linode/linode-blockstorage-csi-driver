@@ -290,6 +290,7 @@ spec:
         - --csi-address=$(ADDRESS)
         - --feature-gates=Topology=true
         - --v=2
+        - --timeout=3m
         env:
         - name: ADDRESS
           value: /var/lib/csi/sockets/pluginproxy/csi.sock
@@ -307,7 +308,7 @@ spec:
       - args:
         - --v=2
         - --csi-address=$(ADDRESS)
-        - --timeout=30s
+        - --timeout=3m
         env:
         - name: ADDRESS
           value: /var/lib/csi/sockets/pluginproxy/csi.sock
@@ -325,6 +326,7 @@ spec:
       - args:
         - --v=2
         - --csi-address=$(ADDRESS)
+        - --timeout=3m
         env:
         - name: ADDRESS
           value: /var/lib/csi/sockets/pluginproxy/csi.sock

@@ -262,7 +262,15 @@ kubectl apply -f https://raw.githubusercontent.com/linode/linode-blockstorage-cs
 
    **Note:** New volume attachments persist across reboots. This helps keep them attached after an unexpected reboot or emergency maintenance.
 
-4. **Volume Expansion**
+4. **Large Volume Clones**
+    - Large PVC clones may take longer than the controller sidecar timeout.
+    - When the timeout expires, `kubectl describe pvc <pvc-name>` may show a `ProvisioningFailed` event with `DeadlineExceeded`.
+    - This timeout is retryable. The external-provisioner retries `CreateVolume`; the driver finds the existing clone by its deterministic label and continues polling that volume until it becomes active.
+    - A duplicate clone is not expected during this retry path.
+    - The default CSI sidecar timeout is `3m` and can be changed through `csiProvisioner.timeout` in the Helm values.
+    - If the volume enters `contact_support`/`offline`, retries will not complete the clone. Investigate the underlying Linode volume and contact support as needed.
+
+5. **Volume Expansion**
     - **Linode Block Storage does not support online expansion.** A resized volume that is still attached will not expose its new size to the node until it is detached and reattached. The CSI driver therefore supports only offline expansion.
     - **Before resizing**, every pod on a given node using the volume must be completely stopped so the volume is unmounted and detached from the node. Deleting a single pod is not enough if the volume is still in use elsewhere:
       - A volume can be mounted by multiple pods on the same node (for example, with `ReadWriteOnce` access). The volume stays attached to the node until the **last** pod using it is gone.
@@ -280,7 +288,7 @@ kubectl apply -f https://raw.githubusercontent.com/linode/linode-blockstorage-cs
     - The CSI driver then automatically resizes the underlying Linode Block Storage Volume to match the size requested in the PVC.
     - **After resizing**, scale the workloads back up. The volume is reattached and mounted with its new size.
 
-5. Driver Role Configuration
+6. Driver Role Configuration
 
 Set the `DRIVER_ROLE` environment variable to control which CSI components load:
 

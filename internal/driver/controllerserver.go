@@ -141,8 +141,9 @@ func (cs *ControllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVol
 		return &csi.DeleteVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.DeleteVolumeResponse{}, errInternal("get volume %d: %v", volID, err)
+		return &csi.DeleteVolumeResponse{}, contextError(ctx, errInternal("get volume %d: %v", volID, err))
 	}
+
 	if vol.LinodeID != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
 		return &csi.DeleteVolumeResponse{}, errVolumeInUse
@@ -152,7 +153,7 @@ func (cs *ControllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVol
 	log.V(4).Info("Deleting volume", "volume_id", volID)
 	if err := cs.client.DeleteVolume(ctx, volID); err != nil {
 		observability.RecordMetrics(observability.ControllerDeleteVolumeTotal, observability.ControllerDeleteVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.DeleteVolumeResponse{}, errInternal("delete volume %d: %v", volID, err)
+		return &csi.DeleteVolumeResponse{}, contextError(ctx, errInternal("delete volume %d: %v", volID, err))
 	}
 
 	// Record function completion
@@ -219,13 +220,10 @@ func (cs *ControllerServer) ControllerPublishVolume(ctx context.Context, req *cs
 	}
 
 	log.V(4).Info("Waiting for volume to attach", "volume_id", volumeID)
-	// Wait for the volume to be successfully attached to the instance
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	volume, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, &linodeID)
 	if err != nil {
 		observability.RecordMetrics(observability.ControllerPublishVolumeTotal, observability.ControllerPublishVolumeDuration, observability.Failed, functionStartTime)
-		return resp, err
+		return resp, contextError(ctx, err)
 	}
 
 	// Record function completion
@@ -273,7 +271,7 @@ func (cs *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *
 		return &csi.ControllerUnpublishVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("get volume %d: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("get volume %d: %v", volumeID, err))
 	}
 
 	if req.GetNodeId() != "" {
@@ -298,15 +296,13 @@ func (cs *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *
 		return &csi.ControllerUnpublishVolumeResponse{}, nil
 	} else if err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("detach volume %d: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("detach volume %d: %v", volumeID, err))
 	}
 
 	log.V(4).Info("Waiting for volume to detach")
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	if _, err := cs.client.WaitForVolumeLinodeID(ctx, volumeID, nil); err != nil {
 		observability.RecordMetrics(observability.ControllerUnpublishVolumeTotal, observability.ControllerUnpublishVolumeDuration, observability.Failed, functionStartTime)
-		return &csi.ControllerUnpublishVolumeResponse{}, errInternal("wait for volume %d to detach: %v", volumeID, err)
+		return &csi.ControllerUnpublishVolumeResponse{}, contextError(ctx, errInternal("wait for volume %d to detach: %v", volumeID, err))
 	}
 
 	// Record function completion
@@ -339,7 +335,7 @@ func (cs *ControllerServer) ValidateVolumeCapabilities(ctx context.Context, req 
 	if _, err := cs.client.GetVolume(ctx, volumeID); linodego.IsNotFound(err) {
 		return &csi.ValidateVolumeCapabilitiesResponse{}, errVolumeNotFound(volumeID)
 	} else if err != nil {
-		return &csi.ValidateVolumeCapabilitiesResponse{}, errInternal("get volume: %v", err)
+		return &csi.ValidateVolumeCapabilitiesResponse{}, contextError(ctx, errInternal("get volume: %v", err))
 	}
 
 	resp = &csi.ValidateVolumeCapabilitiesResponse{}
@@ -403,7 +399,7 @@ func (cs *ControllerServer) ListVolumes(ctx context.Context, req *csi.ListVolume
 	log.V(4).Info("Listing volumes", "list_opts", listOpts)
 	volumes, err := cs.client.ListVolumes(ctx, listOpts)
 	if err != nil {
-		return &csi.ListVolumesResponse{}, errInternal("list volumes: %v", err)
+		return &csi.ListVolumesResponse{}, contextError(ctx, errInternal("list volumes: %v", err))
 	}
 
 	entries := make([]*csi.ListVolumesResponse_Entry, 0, len(volumes))
@@ -493,7 +489,7 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 	log.V(4).Info("Checking if volume exists", "volume_id", volumeID)
 	vol, err := cs.client.GetVolume(ctx, volumeID)
 	if err != nil {
-		return resp, errNotFound("get volume: %v", err)
+		return resp, contextError(ctx, errNotFound("get volume: %v", err))
 	}
 
 	// Is the caller trying to resize the volume to be smaller than it currently is?
@@ -504,16 +500,14 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 	// Resize the volume
 	log.V(4).Info("Calling API to resize volume", "volume_id", volumeID)
 	if err = cs.client.ResizeVolume(ctx, volumeID, linodego.VolumeResizeOptions{Size: bytesToGB(size)}); err != nil {
-		return resp, errInternal("resize volume %d: %v", volumeID, err)
+		return resp, contextError(ctx, errInternal("resize volume %d: %v", volumeID, err))
 	}
 
 	// Wait for the volume to become active
 	log.V(4).Info("Waiting for volume to become active", "volume_id", volumeID)
-	ctx, cancel := context.WithTimeout(ctx, WaitTimeout)
-	defer cancel()
 	vol, err = cs.client.WaitForVolumeStatus(ctx, vol.ID, linodego.VolumeActive)
 	if err != nil {
-		return resp, errInternal("timed out waiting for volume %d to become active: %v", volumeID, err)
+		return resp, contextError(ctx, errInternal("timed out waiting for volume %d to become active: %v", volumeID, err))
 	}
 	log.V(4).Info("Volume active", "vol", vol)
 
@@ -546,7 +540,7 @@ func (cs *ControllerServer) ControllerGetVolume(ctx context.Context, req *csi.Co
 	if linodego.IsNotFound(err) {
 		return &csi.ControllerGetVolumeResponse{}, errVolumeNotFound(volumeID)
 	} else if err != nil {
-		return &csi.ControllerGetVolumeResponse{}, errInternal("get volume: %v", err)
+		return &csi.ControllerGetVolumeResponse{}, contextError(ctx, errInternal("get volume: %v", err))
 	}
 
 	csiVol, publishedNodeIds, volumeCondition := getVolumeResponse(vol)

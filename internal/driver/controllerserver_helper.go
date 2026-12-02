@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
@@ -42,16 +41,6 @@ func bytesToGB(numBytes int64) int { return int(numBytes >> 30) }
 // [github.com/linode/linodego.Volume.Size] to a value that works with the CSI
 // RPC types.
 func gbToBytes(gb int) int64 { return int64(gb << 30) }
-
-const (
-	// WaitTimeout is the default timeout duration used for polling the Linode
-	// API, when waiting for a volume to enter an "active" state.
-	WaitTimeout = 5 * time.Minute
-
-	// CloneTimeout is the duration to wait when cloning a volume through the
-	// Linode API.
-	CloneTimeout = 15 * time.Minute
-)
 
 const (
 	// VolumeTags is the parameter key used for passing a comma-separated list
@@ -113,7 +102,7 @@ func (cs *ControllerServer) canAttach(ctx context.Context, instance *linodego.In
 	// List the volumes currently attached to the instance
 	volumes, err := cs.client.ListInstanceVolumes(ctx, instance.ID, linodeclient.DefaultListOptions(0, ""))
 	if err != nil {
-		return false, errInternal("list instance volumes: %v", err)
+		return false, contextError(ctx, errInternal("list instance volumes: %v", err))
 	}
 
 	// Return true if the number of attached volumes is less than the limit
@@ -138,7 +127,7 @@ func (cs *ControllerServer) maxAllowedVolumeAttachments(ctx context.Context, ins
 	// Retrieve the list of disks currently attached to the instance
 	disks, err := cs.client.ListInstanceDisks(ctx, instance.ID, linodeclient.DefaultListOptions(0, ""))
 	if err != nil {
-		return 0, errInternal("list instance disks: %v", err)
+		return 0, contextError(ctx, errInternal("list instance disks: %v", err))
 	}
 
 	// Convert the reported memory from MB to bytes
@@ -182,7 +171,7 @@ func (cs *ControllerServer) getContentSourceVolume(ctx context.Context, contentS
 	// Retrieve the volume data using the parsed volume ID
 	volumeData, err := cs.client.GetVolume(ctx, volKey.VolumeID)
 	if err != nil {
-		return nil, errInternal("get volume %d: %v", volKey.VolumeID, err)
+		return nil, contextError(ctx, errInternal("get volume %d: %v", volKey.VolumeID, err))
 	}
 	if volumeData == nil {
 		return nil, errInternal("source volume *linodego.Volume is nil") // Throw an internal error if the processed linodego.Volume is nil
@@ -223,7 +212,7 @@ func (cs *ControllerServer) attemptCreateLinodeVolume(ctx context.Context, label
 
 	volumes, err := cs.client.ListVolumes(ctx, linodeclient.DefaultListOptions(0, string(jsonFilter)))
 	if err != nil {
-		return nil, errInternal("list volumes: %v", err)
+		return nil, contextError(ctx, errInternal("list volumes: %v", err))
 	}
 
 	// Raise an error if more than one volume with the same label exists
@@ -283,10 +272,9 @@ func (cs *ControllerServer) createLinodeVolume(ctx context.Context, label, tags,
 		volumeReq.Tags = strings.Split(tags, ",")
 	}
 
-	// Attempt to create the volume using the client and handle any errors.
 	result, err := cs.client.CreateVolume(ctx, volumeReq)
 	if err != nil {
-		return nil, errInternal("create volume: %v", err)
+		return nil, contextError(ctx, errInternal("create volume: %v", err))
 	}
 
 	log.V(4).Info("Linode volume created", "volume", result)
@@ -303,10 +291,9 @@ func (cs *ControllerServer) isEncryptionSupported(ctx context.Context, region st
 		defer span.End()
 	}
 
-	// Get the specifications of specified region from Linode API
 	regionDetails, err := cs.client.GetRegion(ctx, region)
 	if err != nil {
-		return false, errInternal("failed to fetch region %s: %v", region, err)
+		return false, contextError(ctx, errInternal("failed to fetch region %s: %v", region, err))
 	}
 
 	// Check if encryption is supported in the specified region
@@ -330,10 +317,9 @@ func (cs *ControllerServer) cloneLinodeVolume(ctx context.Context, label string,
 		_, span := observability.StartFunctionSpan(ctx)
 		defer span.End()
 	}
-
 	result, err := cs.client.CloneVolume(ctx, sourceID, linodego.VolumeCloneOptions{Label: label})
 	if err != nil {
-		return nil, errInternal("clone volume %d: %v", sourceID, err)
+		return nil, contextError(ctx, errInternal("clone volume %d: %v", sourceID, err))
 	}
 
 	log.V(4).Info("Linode volume cloned", "volume", result)
@@ -577,22 +563,12 @@ func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name str
 		return nil, errAlreadyExists("volume %d already exists with size %d", vol.ID, vol.Size)
 	}
 
-	// Set the timeout for polling the volume status based on whether it's a clone or not.
-	statusPollTimeout := WaitTimeout
-	if sourceInfo != nil {
-		statusPollTimeout = CloneTimeout
-	}
-
-	// Keep the ID: WaitForVolumeStatus returns a nil volume on error.
 	volumeID := vol.ID
 	log.V(4).Info("Waiting for volume to be active", "volumeID", volumeID)
-	ctx, cancel := context.WithTimeout(ctx, statusPollTimeout)
-	defer cancel()
 	vol, err = cs.client.WaitForVolumeStatus(ctx, volumeID, linodego.VolumeActive)
 	if err != nil {
-		return nil, errInternal("Timed out waiting for volume %d to be active: %v", volumeID, err)
+		return nil, contextError(ctx, errInternal("Timed out waiting for volume %d to be active: %v", volumeID, err))
 	}
-
 	log.V(4).Info("Volume is active", "volumeID", volumeID)
 	return vol, nil
 }
@@ -701,7 +677,7 @@ func (cs *ControllerServer) getAndValidateVolume(ctx context.Context, volumeID i
 	if linodego.IsNotFound(err) {
 		return "", errVolumeNotFound(volumeID)
 	} else if err != nil {
-		return "", errInternal("get volume %d: %v", volumeID, err)
+		return "", contextError(ctx, errInternal("get volume %d: %v", volumeID, err))
 	}
 
 	if volume.LinodeID != nil {
@@ -733,8 +709,7 @@ func (cs *ControllerServer) getInstance(ctx context.Context, linodeID int) (*lin
 	if linodego.IsNotFound(err) {
 		return nil, errInstanceNotFound(linodeID)
 	} else if err != nil {
-		// If any other error occurs, return an internal error.
-		return nil, errInternal("get linode instance %d: %v", linodeID, err)
+		return nil, contextError(ctx, errInternal("get linode instance %d: %v", linodeID, err))
 	}
 
 	log.V(4).Info("Instance retrieved", "instance", instance)
@@ -792,13 +767,12 @@ func (cs *ControllerServer) attachVolume(ctx context.Context, volumeID, linodeID
 		PersistAcrossBoots: &persist,
 	})
 	if err != nil {
-		code := codes.Internal // Default error code is Internal.
-		// Check if the error indicates that the volume is already attached.
+		code := codes.Internal
 		var apiErr *linodego.Error
 		if errors.As(err, &apiErr) && strings.Contains(apiErr.Message, "is already attached") {
-			code = codes.Unavailable // Allow a retry if the volume is already attached: race condition can occur here
+			code = codes.Unavailable
 		}
-		return status.Errorf(code, "attach volume: %v", err)
+		return contextError(ctx, status.Errorf(code, "attach volume: %v", err))
 	}
 	return nil // Return nil if the volume is successfully attached.
 }
