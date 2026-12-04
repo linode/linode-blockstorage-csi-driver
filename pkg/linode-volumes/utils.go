@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
 )
 
 type (
@@ -24,9 +26,59 @@ type (
 // TODO: Rename this variable
 const LinodeVolumeLabelLength = 32
 
+// maxLinodeTagLength is Linode's tag-length cap (the API declares minLength 3,
+// maxLength 50). Distinct from the 32-char Volume LABEL cap, and the extra
+// headroom is why <namespace>-<pvc> fits here where it did not always fit there.
+const maxLinodeTagLength = 50
+
 var (
 	ErrInvalidLinodeVolume = errors.New("invalid linode volume key")
+	invalidLinodeTagChars  = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 )
+
+// WorkloadTags are the per-Volume tags carrying which workload owns this Volume.
+//
+// TAGS, NOT THE LABEL, AND THAT IS THE WHOLE POINT. The label is load-bearing —
+// the CSI resolves the block device from the label baked into the PV's immutable
+// volumeHandle, so writing it after creation permanently breaks the next mount.
+// NOTHING reads tags to find a device, so they can be written, corrected and rewritten
+// freely. This restores the readability the label used to give without any of the risk.
+//
+// Two tags rather than one joined string, because they answer different
+// questions in the Cloud Manager: `ns-<namespace>` filters every Volume in a
+// namespace (few distinct values, one per namespace), and `<namespace>-<pvc>`
+// identifies the single workload. Unlike labels, tags need not be
+// account-unique, so StatefulSet replicas do NOT collide here.
+func WorkloadTags(pv corev1.PersistentVolume) []string {
+	if pv.Spec.ClaimRef == nil || pv.Namespace == "" {
+		return nil // no claim at all: nothing to name
+	}
+	return []string{
+		fitLinodeTag("ns-" + pv.Namespace),
+		fitLinodeTag(pv.Namespace + "-" + pv.Spec.ClaimRef.Name),
+	}
+}
+
+// fitLinodeTag sanitizes to the charset Linode accepted for Volume labels
+// ([A-Za-z0-9_-], the safe subset) and squeezes to maxLinodeTag by dropping from
+// the MIDDLE, keeping the tail.
+//
+// Keeping the tail is not cosmetic. A StatefulSet's ordinal lives on the right,
+// so truncating from the right collapses `data-platform-openbao-{0,1,2}` into one
+// string — which is exactly how the old relabeler made three replicas ask for a
+// single account-unique label and fail. Tags tolerate duplicates, so this is a
+// readability bug here rather than a breakage, but it is the same mistake and it
+// is just as easy to avoid.
+func fitLinodeTag(s string) string {
+	out := invalidLinodeTagChars.ReplaceAllString(s, "-")
+	if len(out) > maxLinodeTagLength {
+		const tailKeep = 8
+		head := maxLinodeTagLength - tailKeep - 1 // -1 for the joining '-'
+		tail := strings.TrimLeft(out[len(out)-tailKeep:], "-")
+		out = strings.TrimRight(out[:head], "-") + "-" + tail
+	}
+	return strings.TrimRight(out, "-")
+}
 
 func hashStringToInt(b string) int {
 	algorithm := fnv.New32a()
