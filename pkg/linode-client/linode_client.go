@@ -33,6 +33,7 @@ type LinodeClient interface {
 
 	CreateVolume(context.Context, linodego.VolumeCreateOptions) (*linodego.Volume, error)
 	CloneVolume(context.Context, int, linodego.VolumeCloneOptions) (*linodego.Volume, error)
+	UpdateVolume(context.Context, int, linodego.VolumeUpdateOptions) (*linodego.Volume, error)
 
 	AttachVolume(context.Context, int, *linodego.VolumeAttachOptions) (*linodego.Volume, error)
 	DetachVolume(context.Context, int) error

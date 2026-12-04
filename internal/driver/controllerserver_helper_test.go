@@ -13,6 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/linode/linode-blockstorage-csi-driver/mocks"
 	linodevolumes "github.com/linode/linode-blockstorage-csi-driver/pkg/linode-volumes"
@@ -278,6 +279,7 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 		volumeName     string
 		sizeGB         int
 		parameters     map[string]string
+		pv             corev1.PersistentVolume
 		sourceInfo     *linodevolumes.LinodeVolumeKey
 		setupMocks     func()
 		expectedVolume *linodego.Volume
@@ -289,6 +291,14 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			sizeGB:     20,
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
+			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
 			},
 			sourceInfo: nil,
 			setupMocks: func() {
@@ -306,6 +316,14 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
 			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
+			},
 			sourceInfo: nil,
 			setupMocks: func() {
 				mockClient.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
@@ -320,6 +338,14 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			sizeGB:     30,
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
+			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
 			},
 			sourceInfo: nil,
 			setupMocks: func() {
@@ -337,11 +363,22 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
 			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
+			},
 			sourceInfo: &linodevolumes.LinodeVolumeKey{VolumeID: 789},
 			setupMocks: func() {
 				mockClient.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
 				mockClient.EXPECT().CloneVolume(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
 				mockClient.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
+				mockClient.EXPECT().UpdateVolume(gomock.Any(), 789, linodego.VolumeUpdateOptions{
+					Tags: []string{"ns-default", "default-test-pvc", "tag1", "tag2"},
+				}).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
 			},
 			expectedVolume: &linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive},
 			expectedError:  nil,
@@ -352,6 +389,14 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			sizeGB:     50,
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
+			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
 			},
 			sourceInfo: nil,
 			setupMocks: func() {
@@ -370,6 +415,14 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 			parameters: map[string]string{
 				VolumeTags: "tag1,tag2",
 			},
+			pv: corev1.PersistentVolume{
+				Spec: corev1.PersistentVolumeSpec{
+					ClaimRef: &corev1.ObjectReference{
+						Namespace: "default",
+						Name:      "test-pvc",
+					},
+				},
+			},
 			sourceInfo: nil,
 			setupMocks: func() {
 				mockClient.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
@@ -386,7 +439,8 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.setupMocks()
 			encryptionStatus := "disabled"
-			volume, err := cs.createAndWaitForVolume(context.Background(), tc.volumeName, tc.parameters, encryptionStatus, tc.sizeGB, tc.sourceInfo, "us-east")
+			workloadTags := linodevolumes.WorkloadTags(tc.pv.Spec.ClaimRef.Namespace, tc.pv.Spec.ClaimRef.Name)
+			volume, err := cs.createAndWaitForVolume(context.Background(), tc.volumeName, tc.parameters, encryptionStatus, tc.sizeGB, tc.sourceInfo, "us-east", workloadTags)
 
 			if err != nil && !reflect.DeepEqual(tc.expectedError, err) {
 				if tc.expectedError != nil {
