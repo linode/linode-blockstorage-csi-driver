@@ -10,7 +10,6 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
 )
 
 type (
@@ -36,26 +35,14 @@ var (
 	invalidLinodeTagChars  = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 )
 
-// WorkloadTags are the per-Volume tags carrying which workload owns this Volume.
-//
-// TAGS, NOT THE LABEL, AND THAT IS THE WHOLE POINT. The label is load-bearing —
-// the CSI resolves the block device from the label baked into the PV's immutable
-// volumeHandle, so writing it after creation permanently breaks the next mount.
-// NOTHING reads tags to find a device, so they can be written, corrected and rewritten
-// freely. This restores the readability the label used to give without any of the risk.
-//
-// Two tags rather than one joined string, because they answer different
-// questions in the Cloud Manager: `ns-<namespace>` filters every Volume in a
-// namespace (few distinct values, one per namespace), and `<namespace>-<pvc>`
-// identifies the single workload. Unlike labels, tags need not be
-// account-unique, so StatefulSet replicas do NOT collide here.
-func WorkloadTags(pv corev1.PersistentVolume) []string {
-	if pv.Spec.ClaimRef == nil || pv.Namespace == "" {
-		return nil // no claim at all: nothing to name
+// WorkloadTags returns tags identifying the Kubernetes PVC associated with a volume.
+func WorkloadTags(namespace, claimName string) []string {
+	if namespace == "" || claimName == "" {
+		return nil
 	}
 	return []string{
-		fitLinodeTag("ns-" + pv.Namespace),
-		fitLinodeTag(pv.Namespace + "-" + pv.Spec.ClaimRef.Name),
+		fitLinodeTag("ns-" + namespace),
+		fitLinodeTag(namespace + "-" + claimName),
 	}
 }
 

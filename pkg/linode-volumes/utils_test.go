@@ -1,8 +1,63 @@
 package linodevolumes
 
 import (
+	"slices"
+	"strings"
 	"testing"
 )
+
+func TestWorkloadTags(t *testing.T) {
+	tests := []struct {
+		name      string
+		namespace string
+		claimName string
+		want      []string
+	}{
+		{
+			name:      "PVC identity",
+			namespace: "default",
+			claimName: "data-db-0",
+			want:      []string{"ns-default", "default-data-db-0"},
+		},
+		{
+			name:      "sanitize unsupported characters",
+			namespace: "team/platform",
+			claimName: "data/openbao-0",
+			want:      []string{"ns-team-platform", "team-platform-data-openbao-0"},
+		},
+		{
+			name:      "preserve StatefulSet ordinal within tag limit",
+			namespace: strings.Repeat("n", 50),
+			claimName: strings.Repeat("p", 60) + "-2",
+			want: []string{
+				"ns-" + strings.Repeat("n", 38) + "-" + strings.Repeat("n", 8),
+				strings.Repeat("n", 41) + "-" + strings.Repeat("p", 6) + "-2",
+			},
+		},
+		{
+			name:      "missing namespace",
+			claimName: "data",
+		},
+		{
+			name:      "missing claim name",
+			namespace: "default",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := WorkloadTags(tt.namespace, tt.claimName)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("WorkloadTags() = %v, want %v", got, tt.want)
+			}
+			for _, tag := range got {
+				if len(tag) > maxLinodeTagLength {
+					t.Errorf("WorkloadTags() produced an overlong tag %q", tag)
+				}
+			}
+		})
+	}
+}
 
 func Test_hashStringToInt(t *testing.T) {
 	tests := []struct {

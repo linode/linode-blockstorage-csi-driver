@@ -376,6 +376,9 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 				mockClient.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
 				mockClient.EXPECT().CloneVolume(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
 				mockClient.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
+				mockClient.EXPECT().UpdateVolume(gomock.Any(), 789, linodego.VolumeUpdateOptions{
+					Tags: []string{"ns-default", "default-test-pvc", "tag1", "tag2"},
+				}).Return(&linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive}, nil)
 			},
 			expectedVolume: &linodego.Volume{ID: 789, Size: 40, Status: linodego.VolumeActive},
 			expectedError:  nil,
@@ -436,7 +439,8 @@ func TestCreateAndWaitForVolume(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.setupMocks()
 			encryptionStatus := "disabled"
-			volume, err := cs.createAndWaitForVolume(context.Background(), tc.volumeName, tc.parameters, encryptionStatus, tc.sizeGB, tc.sourceInfo, "us-east", tc.pv)
+			workloadTags := linodevolumes.WorkloadTags(tc.pv.Spec.ClaimRef.Namespace, tc.pv.Spec.ClaimRef.Name)
+			volume, err := cs.createAndWaitForVolume(context.Background(), tc.volumeName, tc.parameters, encryptionStatus, tc.sizeGB, tc.sourceInfo, "us-east", workloadTags)
 
 			if err != nil && !reflect.DeepEqual(tc.expectedError, err) {
 				if tc.expectedError != nil {
