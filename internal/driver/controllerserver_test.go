@@ -32,6 +32,11 @@ func TestCreateVolume(t *testing.T) {
 			name: "createhappypath",
 			req: &csi.CreateVolumeRequest{
 				Name: "createhappypath",
+				Parameters: map[string]string{
+					pvcNameParameter:      "my-pvc",
+					pvcNamespaceParameter: "default",
+					VolumeTags:            "custom-tag",
+				},
 				VolumeCapabilities: []*csi.VolumeCapability{
 					{
 						AccessMode: &csi.VolumeCapability_AccessMode{
@@ -55,7 +60,13 @@ func TestCreateVolume(t *testing.T) {
 			},
 			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
 				m.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
-				m.EXPECT().CreateVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 10}, nil)
+				m.EXPECT().CreateVolume(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, options linodego.VolumeCreateOptions) (*linodego.Volume, error) {
+					wantTags := []string{"ns-default", "default-my-pvc", "custom-tag"}
+					if !slices.Equal(options.Tags, wantTags) {
+						t.Errorf("CreateVolume() tags = %v, want %v", options.Tags, wantTags)
+					}
+					return &linodego.Volume{ID: 1001, Size: 10}, nil
+				})
 				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1, Size: 10, Status: linodego.VolumeActive}, nil)
 			},
 			expectedError: nil,
@@ -882,6 +893,11 @@ func (flc *fakeLinodeClient) GetVolume(context.Context, int) (*linodego.Volume, 
 
 //nolint:nilnil // TODO: re-work tests
 func (flc *fakeLinodeClient) CreateVolume(context.Context, linodego.VolumeCreateOptions) (*linodego.Volume, error) {
+	return nil, nil
+}
+
+//nolint:nilnil // TODO: re-work tests
+func (flc *fakeLinodeClient) UpdateVolume(context.Context, int, linodego.VolumeUpdateOptions) (*linodego.Volume, error) {
 	return nil, nil
 }
 

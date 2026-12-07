@@ -43,6 +43,11 @@ func bytesToGB(numBytes int64) int { return int(numBytes >> 30) }
 func gbToBytes(gb int) int64 { return int64(gb << 30) }
 
 const (
+	// These keys are injected into CreateVolume parameters by the external provisioner
+	// when --extra-create-metadata is enabled.
+	pvcNameParameter      = "csi.storage.k8s.io/pvc/name"
+	pvcNamespaceParameter = "csi.storage.k8s.io/pvc/namespace"
+
 	// VolumeTags is the parameter key used for passing a comma-separated list
 	// of tags to the Linode API.
 	VolumeTags = Name + "/volumeTags"
@@ -196,7 +201,7 @@ func (cs *ControllerServer) getContentSourceVolume(ctx context.Context, contentS
 // attemptCreateLinodeVolume creates a Linode volume while ensuring idempotency.
 // It checks for existing volumes with the same label and either returns the existing
 // volume or creates a new one, optionally cloning from a source volume.
-func (cs *ControllerServer) attemptCreateLinodeVolume(ctx context.Context, label, tags, volumeEncryption string, sizeGB int, sourceVolume *linodevolumes.LinodeVolumeKey, region string) (*linodego.Volume, error) {
+func (cs *ControllerServer) attemptCreateLinodeVolume(ctx context.Context, label, tags, volumeEncryption string, sizeGB int, sourceVolume *linodevolumes.LinodeVolumeKey, region string, workloadTags []string) (*linodego.Volume, error) {
 	log, ctx := logger.GetLogger(ctx)
 	log.V(4).Info("Attempting to create Linode volume", "label", label, "sizeGB", sizeGB, "tags", tags, "encryptionStatus", volumeEncryption, "region", region)
 	if !observability.SkipObservability {
@@ -230,7 +235,7 @@ func (cs *ControllerServer) attemptCreateLinodeVolume(ctx context.Context, label
 		return cs.cloneLinodeVolume(ctx, label, sourceVolume.VolumeID)
 	}
 
-	return cs.createLinodeVolume(ctx, label, tags, volumeEncryption, sizeGB, region)
+	return cs.createLinodeVolume(ctx, label, tags, volumeEncryption, sizeGB, region, workloadTags)
 }
 
 // Helper function to extract region from topology
@@ -251,7 +256,7 @@ func getRegionFromTopology(requirements *csi.TopologyRequirement) string {
 
 // createLinodeVolume creates a new Linode volume with the specified label, size, and tags.
 // It returns the created volume or an error if the creation fails.
-func (cs *ControllerServer) createLinodeVolume(ctx context.Context, label, tags, encryptionStatus string, sizeGB int, region string) (*linodego.Volume, error) {
+func (cs *ControllerServer) createLinodeVolume(ctx context.Context, label, tags, encryptionStatus string, sizeGB int, region string, workloadTags []string) (*linodego.Volume, error) {
 	log, ctx := logger.GetLogger(ctx)
 	log.V(4).Info("Creating Linode volume", "label", label, "sizeGB", sizeGB, "tags", tags, "encryptionStatus", encryptionStatus, "region", region)
 	if !observability.SkipObservability {
@@ -265,11 +270,7 @@ func (cs *ControllerServer) createLinodeVolume(ctx context.Context, label, tags,
 		Label:      label,
 		Size:       sizeGB,
 		Encryption: encryptionStatus,
-	}
-
-	// If tags are provided, split them into a slice for the request.
-	if tags != "" {
-		volumeReq.Tags = strings.Split(tags, ",")
+		Tags:       combinedVolumeTags(workloadTags, tags),
 	}
 
 	result, err := cs.client.CreateVolume(ctx, volumeReq)
@@ -279,6 +280,14 @@ func (cs *ControllerServer) createLinodeVolume(ctx context.Context, label, tags,
 
 	log.V(4).Info("Linode volume created", "volume", result)
 	return result, nil
+}
+
+func combinedVolumeTags(workloadTags []string, customTags string) []string {
+	tags := append([]string{}, workloadTags...)
+	if customTags != "" {
+		tags = append(tags, strings.Split(customTags, ",")...)
+	}
+	return tags
 }
 
 // isEncryptionSupported is a helper function that checks if the specified region supports volume encryption.
@@ -540,7 +549,7 @@ func (cs *ControllerServer) createVolumeContext(ctx context.Context, req *csi.Cr
 
 // createAndWaitForVolume attempts to create a new volume and waits for it to become active.
 // It logs the process and handles any errors that occur during creation or waiting.
-func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name string, parameters map[string]string, encryptionStatus string, sizeGB int, sourceInfo *linodevolumes.LinodeVolumeKey, region string) (*linodego.Volume, error) {
+func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name string, parameters map[string]string, encryptionStatus string, sizeGB int, sourceInfo *linodevolumes.LinodeVolumeKey, region string, workloadTags []string) (*linodego.Volume, error) {
 	log, ctx := logger.GetLogger(ctx)
 	log.V(4).Info("Entering createAndWaitForVolume()", "name", name, "sizeGB", sizeGB, "tags", parameters[VolumeTags], "encryptionStatus", encryptionStatus, "region", region)
 	defer log.V(4).Info("Exiting createAndWaitForVolume()")
@@ -549,7 +558,7 @@ func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name str
 		defer span.End()
 	}
 
-	vol, err := cs.attemptCreateLinodeVolume(ctx, name, parameters[VolumeTags], encryptionStatus, sizeGB, sourceInfo, region)
+	vol, err := cs.attemptCreateLinodeVolume(ctx, name, parameters[VolumeTags], encryptionStatus, sizeGB, sourceInfo, region, workloadTags)
 	if err != nil {
 		return nil, err
 	}
@@ -570,6 +579,19 @@ func (cs *ControllerServer) createAndWaitForVolume(ctx context.Context, name str
 		return nil, contextError(ctx, errInternal("Timed out waiting for volume %d to be active: %v", volumeID, err))
 	}
 	log.V(4).Info("Volume is active", "volumeID", volumeID)
+
+	if sourceInfo != nil && (len(workloadTags) > 0 || parameters[VolumeTags] != "") {
+		vol, err = cs.client.UpdateVolume(ctx, volumeID, linodego.VolumeUpdateOptions{
+			Tags: combinedVolumeTags(workloadTags, parameters[VolumeTags]),
+		})
+		if err != nil {
+			return nil, contextError(ctx, errInternal("update tags on cloned volume %d: %v", volumeID, err))
+		}
+		if vol == nil {
+			return nil, errInternal("update tags on cloned volume %d: API returned no volume", volumeID)
+		}
+	}
+
 	return vol, nil
 }
 

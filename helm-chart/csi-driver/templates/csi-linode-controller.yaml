@@ -43,6 +43,7 @@ spec:
             - --volume-name-uuid-length=16
             - --csi-address=$(ADDRESS)
             - --feature-gates=Topology=true
+            - --extra-create-metadata
             - --v=2
             {{- with .Values.csiProvisioner.timeout }}
             - --timeout={{ . }}
