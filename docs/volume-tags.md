@@ -6,6 +6,8 @@ nav_order: 5
 
 Add tags to volumes for better tracking by specifying the `linodebs.csi.linode.com/volumeTags` parameter.
 
+New volumes are also tagged with their Kubernetes workload identity: `ns-<namespace>` and `<namespace>-<pvc-name>`. The CSI provisioner is configured to pass PVC metadata to the driver, so these tags are added automatically.
+
 ## 🔑 Example StorageClass with Tags
 
 ```yaml
