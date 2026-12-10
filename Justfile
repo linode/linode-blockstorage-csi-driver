@@ -292,7 +292,7 @@ e2e-test:
 
 # Lint Git-tracked YAML files.
 yamllint:
-    bash -o pipefail -c 'git ls-files -z -- "*.yaml" "*.yml" | xargs -0 yamllint --strict --'
+    mise run yamllint
 
 # Validate the Chainsaw configuration and all E2E test manifests.
 chainsaw-lint:
