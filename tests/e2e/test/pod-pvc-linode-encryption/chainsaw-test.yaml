@@ -70,7 +70,7 @@ spec:
                 -H "X-Filter: $FILTER" \
                 -H "Content-Type: application/json" \
                 "${TARGET_API}/${TARGET_API_VERSION}/${URI}")
-              
+
               # Check if the results field is 1
               RESULTS_COUNT=$(echo "$RESPONSE" | jq -r '.results')
               if [ "$RESULTS_COUNT" -ne 1 ]; then
