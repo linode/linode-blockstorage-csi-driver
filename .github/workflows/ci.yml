@@ -73,6 +73,8 @@ jobs:
             cli.codecov.io:443
             api.codecov.io:443
             ingest.codecov.io:443
+            pypi.org:443
+            files.pythonhosted.org:443
             mise.jdx.dev:443
             mise-versions.jdx.dev:443
             tuf-repo-cdn.sigstore.dev:443

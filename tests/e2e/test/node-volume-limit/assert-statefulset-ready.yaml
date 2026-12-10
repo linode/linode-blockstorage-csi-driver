@@ -4,4 +4,4 @@ metadata:
   name: test-statefulset
 status:
   availableReplicas: 2
-  readyReplicas: 2 
+  readyReplicas: 2

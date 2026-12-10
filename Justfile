@@ -290,6 +290,10 @@ e2e-test:
     openssl rand -out luks.key 64
     KUBECONFIG={{ kubeconfig }} LUKS_KEY=$(base64 luks.key | tr -d '\n') chainsaw test ./tests/e2e --parallel 2 --selector {{ e2e_selector }}
 
+# Lint Git-tracked YAML files.
+yamllint:
+    bash -o pipefail -c 'git ls-files -z -- "*.yaml" "*.yml" | xargs -0 yamllint --strict --'
+
 # Validate the Chainsaw configuration and all E2E test manifests.
 chainsaw-lint:
     chainsaw lint configuration --file .chainsaw.yaml
@@ -304,7 +308,7 @@ upstream-e2e-tests:
     OS={{ os }} ARCH={{ arch_short }} K8S_VERSION={{ k8s_version }} KUBECONFIG={{ kubeconfig }} ./tests/upstream-e2e/run-tests.sh
 
 # Run all CI checks.
-ci: vet lint chainsaw-lint vulncheck test build
+ci: vet lint yamllint chainsaw-lint vulncheck test build
 
 # Create release artifacts.
 release:

@@ -22,6 +22,7 @@ envsubst = "1.4.3"
 jq = "1.8.2"
 clusterctl = "1.13.3"
 just = "1.58.0"
+"pipx:yamllint" = "1.38.0"
 
 [tasks.fmt]
 description = "Run go fmt"
@@ -34,6 +35,10 @@ run = "just vet"
 [tasks.lint]
 description = "Run golangci-lint"
 run = "just lint"
+
+[tasks.yamllint]
+description = "Lint Git-tracked YAML files"
+run = "just yamllint"
 
 [tasks.chainsaw-lint]
 description = "Validate the Chainsaw configuration and every E2E test manifest."

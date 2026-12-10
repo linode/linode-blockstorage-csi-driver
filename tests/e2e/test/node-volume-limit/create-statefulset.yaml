@@ -44,4 +44,4 @@ spec:
       storageClassName: (join('-', ['linode-block-storage', $namespace]))
       resources:
         requests:
-          storage: 10Gi 
+          storage: 10Gi

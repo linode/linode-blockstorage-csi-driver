@@ -113,11 +113,11 @@ spec:
               set -xe
               # Create temp directory
               mkdir -p /tmp/luks-test/$NAMESPACE
-              
+
               # Store PV name and volume handle
               kubectl get pvc -n $NAMESPACE pvc-filesystem-luks -o jsonpath='{.spec.volumeName}' > /tmp/luks-test/$NAMESPACE/pvname
               kubectl get pv $(cat /tmp/luks-test/$NAMESPACE/pvname) -o jsonpath='{.spec.csi.volumeHandle}' > /tmp/luks-test/$NAMESPACE/volumehandle
-              
+
               # Print the PV name and volume handle
               echo "PV Name: $(cat /tmp/luks-test/$NAMESPACE/pvname)"
               echo "Volume Handle: $(cat /tmp/luks-test/$NAMESPACE/volumehandle)"
@@ -179,7 +179,7 @@ spec:
 
               echo "PV Name: $PV_NAME"
               echo "Volume Handle: $VOLUME_HANDLE"
-              
+
               # Add validation for captured values
               if [ -z "$PV_NAME" ] || [ -z "$VOLUME_HANDLE" ]; then
                 echo "Missing PV metadata!"
@@ -324,7 +324,7 @@ spec:
                 -H "Authorization: Bearer $LINODE_TOKEN" \
                 -H "X-Filter: $FILTER" \
                 "${TARGET_API}/${TARGET_API_VERSION}/${URI}" | jq -r '.data[0].id')
-              
+
               if [ -n "$VOLUME_ID" ]; then
                 echo "Deleting volume $VOLUME_ID"
                 curl -s -w "%{http_code}" -X DELETE \
