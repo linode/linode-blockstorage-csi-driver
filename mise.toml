@@ -38,7 +38,7 @@ run = "just lint"
 [tasks.yamllint]
 description = "Lint Git-tracked YAML files"
 tools = { "pipx:yamllint" = "1.38.0" }
-run = """bash -o pipefail -c 'git ls-files -z -- "*.yaml" "*.yml" | xargs -0 yamllint --strict --'"""
+run = "just yamllint"
 
 [tasks.chainsaw-lint]
 description = "Validate the Chainsaw configuration and every E2E test manifest."
@@ -146,6 +146,7 @@ run = "just generate-mock"
 
 [tasks.ci]
 description = "Run CI checks"
+depends = ["yamllint"]
 run = "just ci"
 
 [tasks.release]

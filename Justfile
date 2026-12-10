@@ -292,7 +292,7 @@ e2e-test:
 
 # Lint Git-tracked YAML files.
 yamllint:
-    mise run yamllint
+    bash -o pipefail -c 'git ls-files -z -- "*.yaml" "*.yml" | xargs -0 yamllint --strict --'
 
 # Validate the Chainsaw configuration and all E2E test manifests.
 chainsaw-lint:
@@ -308,7 +308,7 @@ upstream-e2e-tests:
     OS={{ os }} ARCH={{ arch_short }} K8S_VERSION={{ k8s_version }} KUBECONFIG={{ kubeconfig }} ./tests/upstream-e2e/run-tests.sh
 
 # Run all CI checks.
-ci: vet lint yamllint chainsaw-lint vulncheck test build
+ci: vet lint chainsaw-lint vulncheck test build
 
 # Create release artifacts.
 release:
