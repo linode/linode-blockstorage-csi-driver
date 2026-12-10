@@ -8,5 +8,5 @@ coverage:
   status:
     patch:
       default:
-        enabled: no
+        enabled: false
         if_not_found: success

@@ -1,0 +1,17 @@
+---
+ignore:
+  # These files contain Helm template directives; helm-lint checks the chart.
+  - /helm-chart/csi-driver/templates/
+
+rules:
+  key-duplicates: enable
+  trailing-spaces: enable
+  new-line-at-end-of-file: enable
+
+  truthy:
+    allowed-values: ['true', 'false']
+    check-keys: false
+
+  anchors:
+    forbid-undeclared-aliases: true
+    forbid-duplicated-anchors: true
