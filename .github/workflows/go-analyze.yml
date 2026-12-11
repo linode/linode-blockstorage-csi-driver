@@ -69,6 +69,10 @@ jobs:
             cdn.dl.k8s.io:443
             registry-1.docker.io:443
             auth.docker.io:443
+            mise.jdx.dev:443
+            mise-versions.jdx.dev:443
+            pypi.org:443
+            files.pythonhosted.org:443
 
       - name: Install cryptsetup
         run: |
@@ -84,6 +88,9 @@ jobs:
 
       - name: lint
         run: mise run lint
+
+      - name: YAML lint
+        run: mise run yamllint
 
       - name: Chainsaw lint
         run: mise run chainsaw-lint

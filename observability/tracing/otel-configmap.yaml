@@ -17,7 +17,7 @@ data:
     exporters:
       otlphttp:
         endpoint: "http://localhost:4318"
-      
+
       debug:
         verbosity: detailed
 

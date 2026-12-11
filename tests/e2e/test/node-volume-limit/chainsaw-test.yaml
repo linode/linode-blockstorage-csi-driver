@@ -96,4 +96,4 @@ spec:
           value: ($linode_token)
         check:
           ($error): ~
-          (contains($stdout, 'Volume deleted in Linode')): true 
+          (contains($stdout, 'Volume deleted in Linode')): true
