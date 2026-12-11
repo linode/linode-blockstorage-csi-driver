@@ -19,7 +19,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       priorityClassName: system-node-critical
-      serviceAccount: csi-node-sa
+      serviceAccountName: csi-node-sa
       hostNetwork: true
       containers:
         - name: csi-node-driver-registrar
