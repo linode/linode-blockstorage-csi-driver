@@ -376,7 +376,7 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      serviceAccount: csi-controller-sa
+      serviceAccountName: csi-controller-sa
       tolerations:
       - effect: NoSchedule
         operator: Exists
@@ -464,7 +464,7 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      serviceAccount: csi-node-sa
+      serviceAccountName: csi-node-sa
       tolerations:
       - effect: NoSchedule
         operator: Exists
