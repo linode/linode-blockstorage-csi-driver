@@ -374,6 +374,22 @@ func getRequestCapacitySize(capRange *csi.CapacityRange) (int64, error) {
 	return determineOptimalSize(reqSize, maxSize), nil
 }
 
+// roundUpSizeGB converts the size selected by getRequestCapacitySize to the
+// whole number of GB sent to the Linode API, rounding up so the volume is never
+// smaller than the range's required bytes. It returns an OUT_OF_RANGE error if
+// the rounded size would exceed the range's limit bytes.
+func roundUpSizeGB(size int64, capRange *csi.CapacityRange) (int, error) {
+	sizeGB := bytesToGB(size)
+	requiredBytes := capRange.GetRequiredBytes()
+	if requiredBytes > gbToBytes(sizeGB) {
+		sizeGB++
+	}
+	if limitBytes := capRange.GetLimitBytes(); limitBytes > 0 && gbToBytes(sizeGB) > limitBytes {
+		return 0, errCapacityOutOfRange(requiredBytes, limitBytes)
+	}
+	return sizeGB, nil
+}
+
 // adjustToMinimumSize ensures that the provided size is at least the minimum volume size.
 // If the size is less than MinVolumeSizeBytes, it returns MinVolumeSizeBytes; otherwise, it returns the original size.
 func adjustToMinimumSize(size int64) int64 {
@@ -491,7 +507,12 @@ func (cs *ControllerServer) prepareVolumeParams(ctx context.Context, req *csi.Cr
 
 	preKey := linodevolumes.CreateLinodeVolumeKey(0, req.GetName())
 	volumeName := preKey.GetNormalizedLabelWithPrefix(cs.driver.volumeLabelPrefix)
-	targetSizeGB := bytesToGB(size)
+	targetSizeGB, err := roundUpSizeGB(size, capRange)
+	if err != nil {
+		return nil, err
+	}
+	// Report the capacity actually provisioned, which can exceed the requested size after rounding up.
+	size = gbToBytes(targetSizeGB)
 
 	// Check if encryption should be enabled
 	if req.GetParameters()[VolumeEncryption] == True {

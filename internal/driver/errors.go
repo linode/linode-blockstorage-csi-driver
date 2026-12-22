@@ -67,6 +67,12 @@ func errRegionMismatch(gotRegion, wantRegion string) error {
 	return status.Errorf(codes.InvalidArgument, "source volume is in region %q, needs to be in region %q", gotRegion, wantRegion)
 }
 
+// errCapacityOutOfRange returns an error indicating the Linode API's
+// whole-GB volume sizes cannot satisfy the requested capacity range.
+func errCapacityOutOfRange(requiredBytes, limitBytes int64) error {
+	return status.Errorf(codes.OutOfRange, "required capacity %d bytes cannot be satisfied within limit %d bytes", requiredBytes, limitBytes)
+}
+
 func errMaxVolumeAttachments(numAttachments int) error {
 	return status.Errorf(codes.ResourceExhausted, "max number of volumes (%d) already attached to instance", numAttachments)
 }
