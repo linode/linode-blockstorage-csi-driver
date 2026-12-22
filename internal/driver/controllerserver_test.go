@@ -479,13 +479,13 @@ func TestControllerExpandVolume(t *testing.T) {
 				},
 			},
 			resp: &csi.ControllerExpandVolumeResponse{
-				CapacityBytes:         10 << 30,
-				NodeExpansionRequired: false,
+				CapacityBytes:         20 << 30,
+				NodeExpansionRequired: true,
 			},
 			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
 				m.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, LinodeID: createLinodeID(1003), Size: 10, Status: linodego.VolumeActive}, nil)
 				m.EXPECT().ResizeVolume(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 10, Status: linodego.VolumeActive}, nil)
+				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 20, Status: linodego.VolumeActive}, nil)
 			},
 			expectedError: nil,
 		},
@@ -498,15 +498,47 @@ func TestControllerExpandVolume(t *testing.T) {
 				},
 			},
 			resp: &csi.ControllerExpandVolumeResponse{
-				CapacityBytes:         10 << 30,
-				NodeExpansionRequired: false,
+				CapacityBytes:         20 << 30,
+				NodeExpansionRequired: true,
 			},
 			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
 				m.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 10, Status: linodego.VolumeActive}, nil)
 				m.EXPECT().ResizeVolume(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 10, Status: linodego.VolumeActive}, nil)
+				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 20, Status: linodego.VolumeActive}, nil)
 			},
 			expectedError: nil,
+		},
+		{
+			name: "expandvolumeSameSize",
+			req: &csi.ControllerExpandVolumeRequest{
+				VolumeId: "1003",
+				CapacityRange: &csi.CapacityRange{
+					LimitBytes: 20 << 30, // 20 GiB
+				},
+			},
+			resp: &csi.ControllerExpandVolumeResponse{
+				CapacityBytes:         20 << 30,
+				NodeExpansionRequired: true,
+			},
+			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
+				m.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, LinodeID: createLinodeID(1003), Size: 20, Status: linodego.VolumeActive}, nil)
+				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 20, Status: linodego.VolumeActive}, nil)
+			},
+			expectedError: nil,
+		},
+		{
+			name: "shrinkvolume",
+			req: &csi.ControllerExpandVolumeRequest{
+				VolumeId: "1003",
+				CapacityRange: &csi.CapacityRange{
+					LimitBytes: 15 << 30, // 15 GiB
+				},
+			},
+			resp: &csi.ControllerExpandVolumeResponse{},
+			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
+				m.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 20, Status: linodego.VolumeActive}, nil)
+			},
+			expectedError: errResizeDown,
 		},
 	}
 	for _, tt := range tests {
@@ -525,9 +557,17 @@ func TestControllerExpandVolume(t *testing.T) {
 				client: mockClient,
 				driver: ns.driver,
 			}
-			_, err := s.ControllerExpandVolume(context.Background(), tt.req)
+			resp, err := s.ControllerExpandVolume(context.Background(), tt.req)
 			if err != nil && !reflect.DeepEqual(tt.expectedError, err) {
 				t.Errorf("ControllerExpandVolume error: %+v, wantErr %+v", err, tt.expectedError)
+			}
+			if err == nil {
+				if got, want := resp.GetCapacityBytes(), tt.resp.GetCapacityBytes(); got != want {
+					t.Errorf("ControllerExpandVolume capacity bytes = %d, want %d", got, want)
+				}
+				if got, want := resp.GetNodeExpansionRequired(), tt.resp.GetNodeExpansionRequired(); got != want {
+					t.Errorf("ControllerExpandVolume node expansion required = %t, want %t", got, want)
+				}
 			}
 		})
 	}
