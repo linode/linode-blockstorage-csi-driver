@@ -72,6 +72,39 @@ func TestCreateVolume(t *testing.T) {
 			expectedError: nil,
 		},
 		{
+			name: "createRoundsUpToSatisfyRequiredBytes",
+			req: &csi.CreateVolumeRequest{
+				Name: "createroundsup",
+				CapacityRange: &csi.CapacityRange{
+					RequiredBytes: (10 << 30) + 1,
+				},
+				VolumeCapabilities: []*csi.VolumeCapability{
+					{
+						AccessMode: &csi.VolumeCapability_AccessMode{
+							Mode: csi.VolumeCapability_AccessMode_SINGLE_NODE_WRITER,
+						},
+					},
+				},
+			},
+			resp: &csi.CreateVolumeResponse{
+				Volume: &csi.Volume{
+					VolumeId:      "1-",
+					CapacityBytes: 11 << 30,
+				},
+			},
+			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
+				m.EXPECT().ListVolumes(gomock.Any(), gomock.Any()).Return(nil, nil)
+				m.EXPECT().CreateVolume(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, options linodego.VolumeCreateOptions) (*linodego.Volume, error) {
+					if options.Size != 11 {
+						t.Errorf("CreateVolume() size = %d, want 11", options.Size)
+					}
+					return &linodego.Volume{ID: 1001, Size: 11}, nil
+				})
+				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1, Size: 11, Status: linodego.VolumeActive}, nil)
+			},
+			expectedError: nil,
+		},
+		{
 			name: "createapierror",
 			req: &csi.CreateVolumeRequest{
 				Name: "createapierror",
@@ -527,6 +560,38 @@ func TestControllerExpandVolume(t *testing.T) {
 			expectedError: nil,
 		},
 		{
+			name: "expandvolumeRoundsUpToSatisfyRequiredBytes",
+			req: &csi.ControllerExpandVolumeRequest{
+				VolumeId: "1003",
+				CapacityRange: &csi.CapacityRange{
+					RequiredBytes: (20 << 30) + 1,
+				},
+			},
+			resp: &csi.ControllerExpandVolumeResponse{
+				CapacityBytes:         21 << 30,
+				NodeExpansionRequired: true,
+			},
+			expectLinodeClientCalls: func(m *mocks.MockLinodeClient) {
+				m.EXPECT().GetVolume(gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 20, Status: linodego.VolumeActive}, nil)
+				m.EXPECT().ResizeVolume(gomock.Any(), gomock.Any(), linodego.VolumeResizeOptions{Size: 21}).Return(nil)
+				m.EXPECT().WaitForVolumeStatus(gomock.Any(), gomock.Any(), gomock.Any()).Return(&linodego.Volume{ID: 1001, Size: 21, Status: linodego.VolumeActive}, nil)
+			},
+			expectedError: nil,
+		},
+		{
+			name: "requiredSizeCannotFitWithinLimit",
+			req: &csi.ControllerExpandVolumeRequest{
+				VolumeId: "1003",
+				CapacityRange: &csi.CapacityRange{
+					RequiredBytes: (20 << 30) + 1,
+					LimitBytes:    (20 << 30) + 1,
+				},
+			},
+			resp: &csi.ControllerExpandVolumeResponse{},
+			// No Linode API calls are expected: the range is rejected before the volume is fetched.
+			expectedError: status.Errorf(codes.OutOfRange, "required capacity %d bytes cannot be satisfied within limit %d bytes", (20<<30)+1, (20<<30)+1),
+		},
+		{
 			name: "shrinkvolume",
 			req: &csi.ControllerExpandVolumeRequest{
 				VolumeId: "1003",
@@ -558,7 +623,7 @@ func TestControllerExpandVolume(t *testing.T) {
 				driver: ns.driver,
 			}
 			resp, err := s.ControllerExpandVolume(context.Background(), tt.req)
-			if err != nil && !reflect.DeepEqual(tt.expectedError, err) {
+			if !reflect.DeepEqual(tt.expectedError, err) {
 				t.Errorf("ControllerExpandVolume error: %+v, wantErr %+v", err, tt.expectedError)
 			}
 			if err == nil {

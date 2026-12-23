@@ -490,6 +490,11 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 		return resp, errInternal("get requested size from capacity range: %v", err)
 	}
 
+	sizeGB, err := roundUpSizeGB(size, req.GetCapacityRange())
+	if err != nil {
+		return resp, err
+	}
+
 	// Get the volume
 	log.V(4).Info("Checking if volume exists", "volume_id", volumeID)
 	vol, err := cs.client.GetVolume(ctx, volumeID)
@@ -498,13 +503,13 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 	}
 
 	switch {
-	case vol.Size > bytesToGB(size):
+	case vol.Size > sizeGB:
 		return resp, errResizeDown
-	case vol.Size == bytesToGB(size):
+	case vol.Size == sizeGB:
 		log.V(4).Info("Requested size is the same as current size, no resize needed", "volume_id", volumeID)
 	default:
 		log.V(4).Info("Calling API to resize volume", "volume_id", volumeID)
-		if err = cs.client.ResizeVolume(ctx, volumeID, linodego.VolumeResizeOptions{Size: bytesToGB(size)}); err != nil {
+		if err = cs.client.ResizeVolume(ctx, volumeID, linodego.VolumeResizeOptions{Size: sizeGB}); err != nil {
 			return resp, contextError(ctx, errInternal("resize volume %d: %v", volumeID, err))
 		}
 	}
@@ -519,7 +524,7 @@ func (cs *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi
 
 	log.V(2).Info("Volume expansion completed successfully", "volume_id", volumeID)
 	resp = &csi.ControllerExpandVolumeResponse{
-		CapacityBytes:         size,
+		CapacityBytes:         gbToBytes(vol.Size),
 		NodeExpansionRequired: true,
 	}
 	return resp, nil
