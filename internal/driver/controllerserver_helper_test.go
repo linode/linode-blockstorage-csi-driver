@@ -516,6 +516,33 @@ func TestPrepareVolumeParams(t *testing.T) {
 			expectedError:  nil,
 		},
 		{
+			name: "Request with required bytes not aligned to GiB rounds up",
+			req: &csi.CreateVolumeRequest{
+				Name: "unaligned-volume",
+				CapacityRange: &csi.CapacityRange{
+					RequiredBytes: (15 << 30) + 1,
+				},
+			},
+			expectedName:   "csi-linode-pv-unaligned-volume",
+			expectedSizeGB: 16,
+			expectedSize:   16 << 30,
+			expectedError:  nil,
+		},
+		{
+			name: "Request with required bytes that cannot fit within limit",
+			req: &csi.CreateVolumeRequest{
+				Name: "out-of-range-volume",
+				CapacityRange: &csi.CapacityRange{
+					RequiredBytes: (15 << 30) + 1,
+					LimitBytes:    (15 << 30) + 2,
+				},
+			},
+			expectedName:   "",
+			expectedSizeGB: 0,
+			expectedSize:   0,
+			expectedError:  errCapacityOutOfRange((15<<30)+1, (15<<30)+2),
+		},
+		{
 			name: "Request with negative required bytes",
 			req: &csi.CreateVolumeRequest{
 				Name: "negative-volume",
