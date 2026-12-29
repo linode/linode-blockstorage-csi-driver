@@ -101,6 +101,9 @@ jobs:
       - name: Test
         run: mise run test
 
+      - name: Run local CSI sanity tests
+        run: mise run csi-sanity-test-local
+
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
@@ -159,6 +162,7 @@ jobs:
         run: mise run e2e-test
 
       - name: Run CSI-Sanity Tests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: mise run csi-sanity-test
 
       - name: run upstream E2E Tests

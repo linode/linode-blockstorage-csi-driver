@@ -11,6 +11,7 @@ This repository provides unit tests and three Kubernetes test suites. The Kubern
 | Unit tests | `mise run test` | Tests driver packages in the development image. |
 | Chainsaw e2e tests | `mise run e2e-test` | Exercises common CSI workflows, including encrypted volumes. |
 | CSI sanity tests | `mise run csi-sanity-test` | Checks CSI RPC behavior through the driver. |
+| Local CSI sanity tests | `mise run csi-sanity-test-local` | Runs fake-backed CSI checks without a cluster. |
 | Upstream Kubernetes storage tests | `mise run upstream-e2e-tests` | Runs the non-disruptive `External.Storage` Kubernetes conformance tests. |
 
 ## Prerequisites
@@ -146,6 +147,16 @@ Run CSI sanity tests:
 ```sh
 mise run csi-sanity-test
 ```
+
+For a fast local run with no cluster or Linode credentials, run:
+
+```sh
+mise run csi-sanity-test-local
+```
+
+Locally, this task uses the Linux development image because compiling the driver requires the CGO cryptsetup bindings and libcryptsetup development files, even when the test mocks encryption. CI runs the test directly on its Linux runner, which installs those dependencies.
+
+This starts the driver and an in-memory fake Linode HTTP API in the test process. It exercises identity, controller, and node sanity cases, including staging, publishing, and expansion, using simulated devices, mounts, and filesystem operations. The cluster-based suite is still needed to verify real block devices, Linux mounts, filesystems, and encryption. The Go sanity library is pinned to v5.5 because v5.6 requires CSI spec v1.13, which removes volume condition types used by this driver. PR CI runs the fake-backed suite; the cluster-based sanity suite runs on pushes to main.
 
 CSI sanity temporarily patches the CSI node DaemonSet and creates a `csi-socat` StatefulSet. Run it only on a dedicated test cluster and wait for the script to finish before changing the driver deployment.
 
