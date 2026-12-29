@@ -10,8 +10,10 @@ DELETE_DIRECTORY="./tests/csi-sanity/rmdir_in_pod.sh"
 
 # Define the list of tests to skip as an array
 SKIP_TESTS=(
+   # Historical skip; the reason for excluding this case is not documented.
    "WithCapacity"
    # Need to skip it because we do not support volume snapshots
+   # The driver returns Internal instead of NotFound for an invalid or missing clone source.
    "should fail when the volume source volume is not found"
    # This case fails because we currently do not support read only volume creation on the linode side
    # but we are supporting it in the CSI driver by mounting the volume as read only

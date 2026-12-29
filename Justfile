@@ -303,6 +303,22 @@ chainsaw-lint:
 csi-sanity-test:
     KUBECONFIG={{ kubeconfig }} ./tests/csi-sanity/run-tests.sh
 
+# Run fake-backed CSI sanity tests without a cluster.
+csi-sanity-test-local: dev-image-build
+    #!/usr/bin/env bash
+    set -eu
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+        mise exec go -- go test -tags csisanity ./internal/driver -run '^Test(CSISanity|SanityFilesystem)$' -count=1 -timeout=3m
+    else
+        docker run --rm -w /workdir \
+            -v {{ justfile_directory() }}:/workdir \
+            --platform={{ dev_platform }} \
+            --mount type=volume,source={{ go_mod_cache_volume }},target=/go/pkg/mod \
+            --mount type=volume,source={{ go_build_cache_volume }},target=/root/.cache/go-build \
+            {{ dev_image_tag }} \
+            mise exec go -- go test -tags csisanity ./internal/driver -run '^Test(CSISanity|SanityFilesystem)$' -count=1 -timeout=3m
+    fi
+
 # Run upstream Kubernetes end-to-end tests.
 upstream-e2e-tests:
     OS={{ os }} ARCH={{ arch_short }} K8S_VERSION={{ k8s_version }} KUBECONFIG={{ kubeconfig }} ./tests/upstream-e2e/run-tests.sh

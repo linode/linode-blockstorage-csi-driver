@@ -112,6 +112,10 @@ run = "just upstream-e2e-tests"
 description = "Run CSI sanity tests"
 run = "just csi-sanity-test"
 
+[tasks.csi-sanity-test-local]
+description = "Run fake-backed CSI sanity tests without a cluster"
+run = "just csi-sanity-test-local"
+
 [tasks.verify]
 description = "Verify Go module dependencies"
 run = "just verify"
